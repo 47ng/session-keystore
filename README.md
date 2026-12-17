@@ -253,7 +253,8 @@ back/forward cache, and takes it again on `pageshow`.
 Each new store also removes the revision IDs of tabs that no page holds the lock of,
 and that were last saved more than an hour ago: mostly, tabs that were closed.
 A tab that comes back after more than an hour on pages that do not use the store,
-or after the browser discarded it, loses its keys if a store started in another tab in the meantime.
+or after the browser discarded it, loses its keys if a store starts in another tab
+more than an hour after the tab was last shown.
 The Web Locks API is only available in secure contexts (HTTPS or `localhost`):
 elsewhere, the revision IDs of closed tabs stay for up to 30 days.
 

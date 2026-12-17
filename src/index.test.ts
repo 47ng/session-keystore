@@ -1045,6 +1045,11 @@ describe("Revisions in localStorage", () => {
 const hour = 60 * 60 * 1000;
 const savedAgo = (ago: number) => `r1 ${Date.now() - ago}`;
 const heldLocks = async () => (await navigator.locks.query()).held!.map((lock) => lock.name);
+// Held or still requested
+const requestedLocks = async () => {
+  const { held = [], pending = [] } = await navigator.locks.query();
+  return [...held, ...pending].map((lock) => lock.name);
+};
 const tabLock = () => `session-keystore:${window.sessionStorage.getItem("session-keystore-tab")}`;
 
 // Another open tab: a page that holds the lock of its tab
@@ -1100,7 +1105,7 @@ describe("Revisions of closed tabs", () => {
     const lock = tabLock();
     await expect.poll(heldLocks).toContain(lock);
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-    await expect.poll(heldLocks).not.toContain(lock);
+    await expect.poll(requestedLocks).not.toContain(lock);
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     await expect.poll(heldLocks).toContain(lock);
   });
@@ -1111,7 +1116,7 @@ describe("Revisions of closed tabs", () => {
     await expect.poll(heldLocks).toContain(lock);
     window.addEventListener("pagehide", () => new SK({ name: uniqueName() }), { once: true });
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-    await expect.poll(heldLocks).not.toContain(lock);
+    await expect.poll(requestedLocks).not.toContain(lock);
   });
 
   test("saves its revision again when the page hides", () => {
