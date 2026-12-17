@@ -20,7 +20,7 @@ export function startNewPage() {
       Symbol.for(`session-keystore:${mark}`)
     ];
   }
-  for (const mark of ["seen-activation", "activation-is-late"]) {
+  for (const mark of ["seen-activation", "activation-is-late", "tab-lock"]) {
     delete (window as unknown as Record<symbol, unknown>)[Symbol.for(`session-keystore:${mark}`)];
   }
 }

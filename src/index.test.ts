@@ -1105,6 +1105,15 @@ describe("Revisions of closed tabs", () => {
     await expect.poll(heldLocks).toContain(lock);
   });
 
+  test("does not take the lock again for a store created while the page hides", async () => {
+    new SK({ name: uniqueName() });
+    const lock = tabLock();
+    await expect.poll(heldLocks).toContain(lock);
+    window.addEventListener("pagehide", () => new SK({ name: uniqueName() }), { once: true });
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    await expect.poll(heldLocks).not.toContain(lock);
+  });
+
   test("saves its revision again when the page hides", () => {
     new SK({ name: uniqueName() }).set("foo", "bar");
     const [key] = Object.keys(window.localStorage);

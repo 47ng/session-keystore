@@ -241,9 +241,10 @@ in Firefox, a page in the back/forward cache does not see that sessionStorage wa
 
 localStorage stays after the tab closes, so the store cleans up the revision IDs it leaves there.
 A store saves a new revision ID each time a key changes,
-and saves it again each time a page loads its keys or hides (`pagehide`).
+and saves it again each time a page loads its keys or hides (`pagehide`),
+unless another page changed it or it is over 30 days old.
 Each new store removes the revision IDs saved more than 30 days ago:
-if a store does not change or load its keys for 30 days, it loses them.
+if a tab does none of this for 30 days, it loses its keys.
 
 A closed tab cannot remove its own revision IDs, so open tabs tell each other they are open:
 while a page that uses the store is shown, it holds a shared [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
@@ -252,7 +253,7 @@ back/forward cache, and takes it again on `pageshow`.
 Each new store also removes the revision IDs of tabs that no page holds the lock of,
 and that were last saved more than an hour ago: mostly, tabs that were closed.
 A tab that comes back after more than an hour on pages that do not use the store,
-or after the browser discarded it, then loses its keys.
+or after the browser discarded it, loses its keys if a store started in another tab in the meantime.
 The Web Locks API is only available in secure contexts (HTTPS or `localhost`):
 elsewhere, the revision IDs of closed tabs stay for up to 30 days.
 

@@ -148,13 +148,16 @@ interface TabLock {
   release: () => void;
 }
 
-// Takes the lock again when the tab ID changed, as in a popup
-export const holdTabLock = () => {
+// Takes the lock again when the tab ID changed, as in a popup. Between
+// pagehide and pageshow, only pageshow takes it: a store created while the
+// page hides must not keep it out of the back/forward cache.
+export const holdTabLock = ({ onPageShow = false } = {}) => {
   const name = tabLockName(tabId());
-  if (!navigator.locks || (marks(window)[tabLockMark] as TabLock | undefined)?.name === name) {
+  const lock = marks(window)[tabLockMark] as TabLock | null | undefined;
+  if (!navigator.locks || (lock === null && !onPageShow) || lock?.name === name) {
     return;
   }
-  releaseTabLock();
+  lock?.release();
   let release!: () => void;
   const shown = new Promise<void>((resolve) => {
     release = resolve;
@@ -164,8 +167,8 @@ export const holdTabLock = () => {
 };
 
 export const releaseTabLock = () => {
-  (marks(window)[tabLockMark] as TabLock | undefined)?.release();
-  delete marks(window)[tabLockMark];
+  (marks(window)[tabLockMark] as TabLock | null | undefined)?.release();
+  marks(window)[tabLockMark] = null;
 };
 
 // Removes the revisions of tabs that no page holds the lock of, and that no

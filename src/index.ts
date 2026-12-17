@@ -127,7 +127,7 @@ export default class SessionKeystore<Keys = string> {
           // a deleted key must never come back
           try {
             if (this.#canPersist) {
-              holdTabLock();
+              holdTabLock({ onPageShow: true });
             }
             this._comeBackFromCache(comesBackFromAnotherSite(event));
           } catch {
