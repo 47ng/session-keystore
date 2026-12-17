@@ -239,9 +239,25 @@ and a change in one of them makes the other lose its keys on its next page load 
 Clear keys with `clear()`, not by clearing sessionStorage:
 in Firefox, a page in the back/forward cache does not see that sessionStorage was cleared, and keeps its keys.
 
-localStorage stays after the tab closes, so each new store removes the revision IDs saved more than 30 days ago.
-A store saves a new revision ID each time a key changes, and saves it again each time a page loads its keys.
-If a store does neither for 30 days, it loses its keys.
+localStorage stays after the tab closes, so the store cleans up the revision IDs it leaves there.
+A store saves a new revision ID each time a key changes,
+and saves it again each time a page loads its keys or hides (`pagehide`).
+Each new store removes the revision IDs saved more than 30 days ago:
+if a store does not change or load its keys for 30 days, it loses them.
+
+A closed tab cannot remove its own revision IDs, so open tabs tell each other they are open:
+while a page that uses the store is shown, it holds a shared [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
+named after its tab. It releases the lock on `pagehide`, as Chromium keeps a page that holds a lock out of the
+back/forward cache, and takes it again on `pageshow`.
+Each new store also removes the revision IDs of tabs that no page holds the lock of,
+and that were last saved more than an hour ago: mostly, tabs that were closed.
+A tab that comes back after more than an hour on pages that do not use the store,
+or after the browser discarded it, then loses its keys.
+The Web Locks API is only available in secure contexts (HTTPS or `localhost`):
+elsewhere, the revision IDs of closed tabs stay for up to 30 days.
+
+The store also keeps its tab ID (`session-keystore-tab`) and a note on the last page to hide
+(`session-keystore-last-hidden-page`) in sessionStorage. They go away with the tab.
 
 When the store cannot reach `window.top.name`, sessionStorage or localStorage
 (in a cross-origin iframe, or with storage blocked), it keeps keys in memory only.
