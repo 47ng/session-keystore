@@ -173,10 +173,10 @@ export const releaseTabLock = () => {
 
 // Removes the revisions of tabs that no page holds the lock of, and that no
 // page saved for an hour: tabs that were closed, mostly. Pages save their
-// revision again on pagehide, so for a closed tab the hour counts from when
-// it closed. A tab that is on a page that does not use the store, or that the
-// browser discarded (with no pagehide), loses its keys if a store starts in
-// another tab more than an hour after the last save.
+// revision again on pagehide, which Chromium also fires when it discards a
+// tab, so for a closed or discarded tab the hour counts from then. A tab that
+// is on a page that does not use the store, or that the browser discarded,
+// loses its keys if a store starts in another tab more than an hour later.
 export const removeRevisionsOfClosedTabs = async () => {
   if (!navigator.locks) {
     return;
