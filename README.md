@@ -184,6 +184,9 @@ Without the Navigation API, the store loads the keys it finds.
 WebKit clears `window.name` on the way to another site, so the keys are lost anyway;
 Firefox restores it on Back, so the keys come back there.
 
+A tab keeps its keys while it is on pages that use the store. If it spends more than an hour away from them
+(closed, on other pages, or unloaded by the browser to save memory), it may come back without its keys.
+
 Navigations inside a single-page app (`history.pushState()`, `popstate`)
 stay on the same page, so the keys stay in memory.
 
@@ -239,9 +242,27 @@ and a change in one of them makes the other lose its keys on its next page load 
 Clear keys with `clear()`, not by clearing sessionStorage:
 in Firefox, a page in the back/forward cache does not see that sessionStorage was cleared, and keeps its keys.
 
-localStorage stays after the tab closes, so each new store removes the revision IDs saved more than 30 days ago.
-A store saves a new revision ID each time a key changes, and saves it again each time a page loads its keys.
-If a store does neither for 30 days, it loses its keys.
+localStorage stays after the tab closes, so the store cleans up the revision IDs it leaves there.
+A store saves a new revision ID each time a key changes,
+and saves it again each time a page loads its keys or hides (`pagehide`),
+unless another page changed it or it is over 30 days old.
+Each new store removes the revision IDs saved more than 30 days ago:
+if a tab does none of this for 30 days, it loses its keys.
+
+A closed tab cannot remove its own revision IDs, so open tabs tell each other they are open:
+while a page that uses the store is shown, it holds a shared [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
+named after its tab. It releases the lock on `pagehide`, as Chromium keeps a page that holds a lock out of the
+back/forward cache, and takes it again on `pageshow`.
+Each new store also removes the revision IDs of tabs that no page holds the lock of,
+and that were last saved more than an hour ago: mostly, tabs that were closed.
+A tab that is on a page that does not use the store, or that the browser discarded
+(Chromium fires `pagehide` when it discards a tab), loses its keys
+if a store starts in another tab more than an hour after its revision IDs were last saved.
+The Web Locks API is only available in secure contexts (HTTPS or `localhost`):
+elsewhere, the revision IDs of closed tabs stay for up to 30 days.
+
+The store also keeps its tab ID (`session-keystore-tab`) and a note on the last page to hide
+(`session-keystore-last-hidden-page`) in sessionStorage. They go away with the tab.
 
 When the store cannot reach `window.top.name`, sessionStorage or localStorage
 (in a cross-origin iframe, or with storage blocked), it keeps keys in memory only.

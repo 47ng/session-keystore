@@ -183,6 +183,32 @@ test("shows another site no key material in window.name", async ({ page }) => {
   expect([windowName, ...decodedHalves].join()).not.toContain("secret");
 });
 
+test("removes the revisions of tabs closed over an hour ago", async ({ context, page }) => {
+  const revisions = () =>
+    page.evaluate(() =>
+      Object.keys(window.localStorage).filter((key) => key.startsWith("session-keystore:")),
+    );
+  await page.goto(origin);
+  await setKey(page, "foo", "open");
+  const closed = await context.newPage();
+  await closed.goto(origin);
+  await setKey(closed, "foo", "closed");
+  await closed.close();
+  expect(await revisions()).toHaveLength(2);
+  // Two hours later: neither tab saved its revision since
+  await page.evaluate(() => {
+    for (const key of Object.keys(window.localStorage)) {
+      const [revision] = window.localStorage.getItem(key)!.split(" ");
+      window.localStorage.setItem(key, `${revision} ${Date.now() - 2 * 60 * 60 * 1000}`);
+    }
+  });
+  const next = await context.newPage();
+  await next.goto(origin);
+  await expect.poll(revisions).toHaveLength(1);
+  await page.reload();
+  expect(await getKey(page, "foo")).toEqual("open");
+});
+
 test("demo page lists its keys after a reload", async ({ page }) => {
   await page.goto(origin);
   const keys = page.locator("#keys");

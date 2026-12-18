@@ -13,8 +13,12 @@ import {
   comesBackFromAnotherSite,
   readRevision,
   saveRevision,
+  touchRevision,
   removeRevision,
   removeOldRevisions,
+  removeRevisionsOfClosedTabs,
+  holdTabLock,
+  releaseTabLock,
   tagShare,
   untagShare,
   forgetEarlierPages,
@@ -98,6 +102,8 @@ export default class SessionKeystore<Keys = string> {
           } else {
             this.#revision = readRevision(this.name);
           }
+          holdTabLock();
+          removeRevisionsOfClosedTabs().catch(() => {});
         } catch {}
       }
       if (this.#store.size > 0) {
@@ -107,7 +113,11 @@ export default class SessionKeystore<Keys = string> {
         if (this.#canPersist) {
           try {
             noteHiddenPage();
+            if (this.#revision) {
+              touchRevision(this.name, this.#revision);
+            }
           } catch {}
+          releaseTabLock();
         }
         this._writeSessionStorageHalf();
       });
@@ -116,6 +126,9 @@ export default class SessionKeystore<Keys = string> {
           // If anything throws, a listener included, it forgets every key:
           // a deleted key must never come back
           try {
+            if (this.#canPersist) {
+              holdTabLock({ onPageShow: true });
+            }
             this._comeBackFromCache(comesBackFromAnotherSite(event));
           } catch {
             this._forgetAll();

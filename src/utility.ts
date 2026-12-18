@@ -50,7 +50,8 @@ export const followsSameOriginPage = () => window.top!.navigation?.activation?.f
 // Firefox gives a page that comes back from the back/forward cache the
 // sessionStorage it had when it left, without the changes later pages made.
 // So revisions live in localStorage, under a random tab ID kept in
-// sessionStorage. A store removes the ones that no page saved for 30 days.
+// sessionStorage. A store removes the ones that no page saved for 30 days,
+// and those of closed tabs after an hour (see removeRevisionsOfClosedTabs).
 // The tab ID key stays outside storagePrefix: if forgetEarlierPages removed it,
 // it would remove the revisions of a new ID and leave the old ones.
 const tabIdKey = "session-keystore-tab";
@@ -97,6 +98,20 @@ export const saveRevision = (storeName: string, revision: string) =>
 export const removeRevision = (storeName: string) =>
   window.localStorage.removeItem(revisionKey(storeName));
 
+const savedAt = (key: string) => Number(window.localStorage.getItem(key)?.split(" ")[1]);
+
+// Saves the revision again only if it is still the current one, and not
+// over 30 days old: it must not bring back a revision that another page
+// replaced, or that should be gone.
+export const touchRevision = (storeName: string, revision: string) => {
+  if (
+    readRevision(storeName) === revision &&
+    savedAt(revisionKey(storeName)) >= Date.now() - revisionLifetime
+  ) {
+    saveRevision(storeName, revision);
+  }
+};
+
 const removeRevisionsOfThisTab = () => {
   const prefix = revisionKey("");
   for (const key of Object.keys(window.localStorage)) {
@@ -109,11 +124,73 @@ const removeRevisionsOfThisTab = () => {
 export const removeOldRevisions = () => {
   const oldest = Date.now() - revisionLifetime;
   for (const key of Object.keys(window.localStorage)) {
-    if (key.startsWith(storagePrefix)) {
-      const savedAt = Number(window.localStorage.getItem(key)?.split(" ")[1]);
-      if (!(savedAt >= oldest)) {
-        window.localStorage.removeItem(key);
-      }
+    if (key.startsWith(storagePrefix) && !(savedAt(key) >= oldest)) {
+      window.localStorage.removeItem(key);
+    }
+  }
+};
+
+// A closed tab cannot clean up after itself, so open tabs tell others they
+// are open: each page that uses a store holds a shared Web Lock named after
+// its tab while it is shown. Chromium keeps a page that holds a lock out of
+// the back/forward cache, so the page releases it on pagehide and takes it
+// again on pageshow. The lock belongs to the frame's document, and the
+// browser releases it when the document goes away.
+// Without the Web Locks API (outside secure contexts), revisions of closed
+// tabs stay until the 30 days are over.
+const tabLockMark = Symbol.for("session-keystore:tab-lock");
+const closedTabGrace = 60 * 60 * 1000;
+
+const tabLockName = (id: string) => `${storagePrefix}${id}`;
+
+interface TabLock {
+  name: string;
+  release: () => void;
+}
+
+// Takes the lock again when the tab ID changed, as in a popup. Between
+// pagehide and pageshow, only pageshow takes it: a store created while the
+// page hides must not keep it out of the back/forward cache.
+export const holdTabLock = ({ onPageShow = false } = {}) => {
+  const name = tabLockName(tabId());
+  const lock = marks(window)[tabLockMark] as TabLock | null | undefined;
+  if (!navigator.locks || (lock === null && !onPageShow) || lock?.name === name) {
+    return;
+  }
+  lock?.release();
+  let release!: () => void;
+  const shown = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  marks(window)[tabLockMark] = { name, release };
+  navigator.locks.request(name, { mode: "shared" }, () => shown).catch(() => {});
+};
+
+export const releaseTabLock = () => {
+  (marks(window)[tabLockMark] as TabLock | null | undefined)?.release();
+  marks(window)[tabLockMark] = null;
+};
+
+// Removes the revisions of tabs that no page holds the lock of, and that no
+// page saved for an hour: tabs that were closed, mostly. Pages save their
+// revision again on pagehide, which Chromium also fires when it discards a
+// tab, so for a closed or discarded tab the hour counts from then. A tab that
+// is on a page that does not use the store, or that the browser discarded,
+// loses its keys if a store starts in another tab more than an hour later.
+export const removeRevisionsOfClosedTabs = async () => {
+  if (!navigator.locks) {
+    return;
+  }
+  const { held = [], pending = [] } = await navigator.locks.query();
+  const openTabs = new Set([...held, ...pending].map((lock) => lock.name));
+  const oldest = Date.now() - closedTabGrace;
+  for (const key of Object.keys(window.localStorage)) {
+    if (!key.startsWith(storagePrefix)) {
+      continue;
+    }
+    const id = key.slice(storagePrefix.length).split(":")[0];
+    if (!openTabs.has(tabLockName(id)) && savedAt(key) < oldest) {
+      window.localStorage.removeItem(key);
     }
   }
 };

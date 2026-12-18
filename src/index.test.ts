@@ -1042,6 +1042,113 @@ describe("Revisions in localStorage", () => {
   });
 });
 
+const hour = 60 * 60 * 1000;
+const savedAgo = (ago: number) => `r1 ${Date.now() - ago}`;
+const heldLocks = async () => (await navigator.locks.query()).held!.map((lock) => lock.name);
+// Held or still requested
+const requestedLocks = async () => {
+  const { held = [], pending = [] } = await navigator.locks.query();
+  return [...held, ...pending].map((lock) => lock.name);
+};
+const tabLock = () => `session-keystore:${window.sessionStorage.getItem("session-keystore-tab")}`;
+
+// Another open tab: a page that holds the lock of its tab
+function holdLock(name: string) {
+  let release!: () => void;
+  const shown = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  void navigator.locks.request(name, { mode: "shared" }, () => shown);
+  return release;
+}
+
+describe("Revisions of closed tabs", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("removes the revisions of tabs that hold no lock and that no page saved or hid for an hour", async () => {
+    // Wait until the lock is held, so that cleanups started by earlier tests are done
+    const release = holdLock("session-keystore:open-tab");
+    await expect.poll(heldLocks).toContain("session-keystore:open-tab");
+    window.localStorage.setItem("session-keystore:closed-tab:revision:x", savedAgo(2 * hour));
+    window.localStorage.setItem("session-keystore:recent-tab:revision:x", savedAgo(hour / 2));
+    window.localStorage.setItem("session-keystore:open-tab:revision:x", savedAgo(2 * hour));
+    window.localStorage.setItem("app-setting", "kept");
+    new SK({ name: uniqueName() });
+    await expect
+      .poll(() => window.localStorage.getItem("session-keystore:closed-tab:revision:x"))
+      .toBeNull();
+    expect(window.localStorage.getItem("session-keystore:recent-tab:revision:x")).not.toBeNull();
+    expect(window.localStorage.getItem("session-keystore:open-tab:revision:x")).not.toBeNull();
+    expect(window.localStorage.getItem("app-setting")).toEqual("kept");
+    release();
+  });
+
+  test("keeps the keys of its own tab", async () => {
+    const name = uniqueName();
+    new SK({ name }).set("foo", "bar");
+    await expect.poll(heldLocks).toContain(tabLock());
+    const [key] = Object.keys(window.localStorage);
+    const [revision] = window.localStorage.getItem(key)!.split(" ");
+    window.localStorage.setItem(key, `${revision} ${Date.now() - 2 * hour}`);
+    window.localStorage.setItem("session-keystore:closed-tab:revision:x", savedAgo(2 * hour));
+    new SK({ name: uniqueName() });
+    await expect
+      .poll(() => window.localStorage.getItem("session-keystore:closed-tab:revision:x"))
+      .toBeNull();
+    expect(reloadPage(name).get("foo")).toEqual("bar");
+  });
+
+  test("holds the lock of its tab while the page is shown", async () => {
+    new SK({ name: uniqueName() });
+    const lock = tabLock();
+    await expect.poll(heldLocks).toContain(lock);
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    await expect.poll(requestedLocks).not.toContain(lock);
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    await expect.poll(heldLocks).toContain(lock);
+  });
+
+  test("does not take the lock again for a store created while the page hides", async () => {
+    new SK({ name: uniqueName() });
+    const lock = tabLock();
+    await expect.poll(heldLocks).toContain(lock);
+    window.addEventListener("pagehide", () => new SK({ name: uniqueName() }), { once: true });
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    await expect.poll(requestedLocks).not.toContain(lock);
+  });
+
+  test("saves its revision again when the page hides", () => {
+    new SK({ name: uniqueName() }).set("foo", "bar");
+    const [key] = Object.keys(window.localStorage);
+    const [revision] = window.localStorage.getItem(key)!.split(" ");
+    window.localStorage.setItem(key, `${revision} ${Date.now() - 2 * hour}`);
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    const [savedRevision, savedAt] = window.localStorage.getItem(key)!.split(" ");
+    expect(savedRevision).toEqual(revision);
+    expect(Number(savedAt)).toBeGreaterThan(Date.now() - hour);
+  });
+
+  test("does not bring back a revision over 30 days old", () => {
+    vi.useFakeTimers();
+    new SK({ name: uniqueName() }).set("foo", "bar");
+    const [key] = Object.keys(window.localStorage);
+    const saved = window.localStorage.getItem(key);
+    vi.advanceTimersByTime(31 * 24 * hour);
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(window.localStorage.getItem(key)).toEqual(saved);
+  });
+
+  test("does not bring back a revision that another page replaced", () => {
+    const name = uniqueName();
+    new SK({ name }).set("foo", "bar");
+    saveRevision(name, "other");
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(Object.values(window.localStorage)[0]).toMatch(/^other /);
+  });
+});
+
 test("drops every key when a saved entry has an unknown format", () => {
   const json = JSON.stringify([
     ["foo", { v: 1, value: "bar" }],
