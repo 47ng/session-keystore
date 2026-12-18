@@ -184,6 +184,9 @@ Without the Navigation API, the store loads the keys it finds.
 WebKit clears `window.name` on the way to another site, so the keys are lost anyway;
 Firefox restores it on Back, so the keys come back there.
 
+A tab keeps its keys while it is on pages that use the store. If it spends more than an hour away from them
+(closed, on other pages, or unloaded by the browser to save memory), it may come back without its keys.
+
 Navigations inside a single-page app (`history.pushState()`, `popstate`)
 stay on the same page, so the keys stay in memory.
 
